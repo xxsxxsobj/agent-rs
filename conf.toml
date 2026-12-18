@@ -1,3 +1,3 @@
-API_KEY = sk-edb47a5fa0684ae5889aedf6921dadd4
+API_KEY = sk-4da1881ce320444d82076020df6c8787
 BASE_URL = https://api.deepseek.com
 DEFAULT_MODEL = deepseek-flash

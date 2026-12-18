@@ -2,7 +2,7 @@ pub mod model;
 
 mod r#macro;
 use model::role::{
-    Messags::{System, User},
+    Message::{System, User},
     SystemMessage, UserMessage,
 };
 
@@ -17,7 +17,7 @@ async fn main() {
         "你是一个数学老师，喜欢学生问你问题，你会用简单易懂的方式告诉他们",
     )));
     agent.message_append(User(UserMessage::new(
-        "请告诉如果圆周率被算尽，会有什么后果",
+        "1+1=?",
     )));
     agent.invoke().await;
     // println!("Hello, world!{:?}");

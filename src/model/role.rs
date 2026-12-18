@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::response::{AgentResponse, Usage};
+
 #[derive(Debug)]
 pub enum Role {
     System,
@@ -20,9 +22,11 @@ pub struct UserMessage {
 }
 #[derive(Debug, Serialize, Clone)]
 pub struct AssistantMessage {
+    id: Option<String>,
     pub role: String,
     pub content: String,
 }
+
 #[derive(Debug, Serialize, Clone)]
 pub struct ToolMessage {
     pub role: String,
@@ -31,7 +35,7 @@ pub struct ToolMessage {
 }
 #[derive(Debug, Serialize, Clone)]
 #[serde(untagged)]
-pub enum Messags {
+pub enum Message {
     System(SystemMessage),
     User(UserMessage),
     Assistant(AssistantMessage),
@@ -55,8 +59,9 @@ impl UserMessage {
     }
 }
 impl AssistantMessage {
-    pub fn new(content: &str) -> Self {
+    pub fn new(content: &str, id: Option<String>) -> Self {
         Self {
+            id,
             role: "assistant".to_string(),
             content: content.to_string(),
         }
@@ -71,3 +76,4 @@ impl ToolMessage {
         }
     }
 }
+

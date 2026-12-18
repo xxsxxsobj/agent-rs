@@ -1,37 +1,37 @@
 use reqwest::{
-    Client,
+    Client, Error, Response,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
 use serde::{Deserialize, Serialize};
-use std::env;
+use std::{collections::HashMap, env};
 
-use super::role::Messags;
+use crate::model::response::AgentResponse;
+
+use super::role::Message;
+
+#[derive(Debug)]
+struct AiCompleteHistoryMessage {
+    text: String,
+    message: AgentResponse,
+}
 
 #[derive(Debug)]
 pub struct Agent {
+    pub retry_num: i8, //失败重试次数
     pub api_key: String,
     pub base_url: String,
     pub model: String,
-    pub messages: Vec<Messags>,
+    pub messages: Vec<Message>,
+    ai_complete_response: Vec<AiCompleteHistoryMessage>, //用于ai返回完整记录缓存
+    pub curr_retry_ind: i8,                              //当前错误重试次数
 }
 
 #[derive(Serialize)]
 pub struct RequestData<'a> {
     model: &'a str,
-    input: &'a Vec<Messags>,
-    stream: bool
+    input: &'a Vec<Message>,
+    stream: bool,
 }
-
-// #[derive(Debug, Clone, Serialize, Deserialize)]
-// pub struct Response {
-//     pub id: String,
-//     pub object: String,
-//     pub created: u64,
-//     pub model: String,
-//     pub choices: Vec<Choice>,
-//     pub usage: Usage,
-//     pub system_fingerprint: Option<String>,
-// }
 
 impl Agent {
     pub fn init(api_key: Option<String>, base_url: Option<String>, model: Option<String>) -> Self {
@@ -48,48 +48,63 @@ impl Agent {
             .unwrap_or_else(|| "deepseek-flash".to_string());
 
         Self {
+            retry_num: 5,
             api_key,
             base_url,
             model,
             messages: vec![],
+            ai_complete_response: vec![],
+            curr_retry_ind: 0,
         }
     }
 
-    pub async fn invoke(&self) {
+    pub async fn invoke(&mut self) {
         let client = Client::new();
 
         let url = format!("{}/responses", &self.base_url);
         let headers = self.stowage_headers();
         let body = self.stowage_body(None);
-        let res = client
-            .post(url)
-            .headers(headers)
-            .body(body)
-            .send()
-            .await
-            .unwrap();
+        let response = client.post(url).headers(headers).body(body).send().await;
 
-        println!("{}-----", res.text().await.unwrap());
+        match response {
+            Ok(res) => self.handle_response(res).await,
+            Err(err) => self.handle_error(err),
+        }
     }
 
-    pub async fn stream(&self) {
-        let client = Client::new();
-
-        let url = format!("{}/responses", &self.base_url);
-        let headers = self.stowage_headers();
-        let body = self.stowage_body(Some(true));
-        let res = client
-            .post(url)
-            .headers(headers)
-            .body(body)
-            .send()
-            .await
-            .unwrap();
-
-        println!("{}-----", res.text().await.unwrap());
+    pub async fn handle_response(&mut self, resp: Response) {
+        if let Err(err) = resp.error_for_status_ref() {
+            let body = resp.text().await; // 不消费原响应，可以读取
+            eprintln!("HTTP 错误 {}，响应体: {:?}", err.status().unwrap(), body);
+            // 可以把 body 附加到错误中返回，或记录日志
+            print!("{}", err);
+            return;
+        }
+        let res_text = resp.text().await.unwrap();
+        let agent_res: AgentResponse = serde_json::from_str(&res_text).unwrap();
+        self.ai_complete_response.push(AiCompleteHistoryMessage { message: agent_res.clone(), text: res_text.clone()});
+        match agent_res.to_ai_message() {
+            Some(message) => self.message_append(message),
+            None => {
+                println!("未找到任何消息， 消息id为{}", agent_res.id.clone());
+            }
+        }
     }
 
-    pub fn message_append(&mut self, message: Messags) {
+    pub fn handle_error(&mut self, err: Error) {
+        if err.is_timeout() {
+            if self.curr_retry_ind >= self.retry_num {
+                self.curr_retry_ind = 0;
+                return;
+            }
+            self.curr_retry_ind += 1;
+            self.invoke();
+        } else {
+            // 其他传输错误
+        }
+    }
+
+    pub fn message_append(&mut self, message: Message) {
         self.messages.push(message);
     }
 
@@ -97,7 +112,7 @@ impl Agent {
         let data = RequestData {
             model: &self.model,
             input: &self.messages,
-            stream: stream.unwrap_or(false)
+            stream: stream.unwrap_or(false),
         };
         return serde_json::json!(&data).to_string();
     }
