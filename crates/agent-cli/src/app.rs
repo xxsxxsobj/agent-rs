@@ -3,23 +3,26 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::{
     DefaultTerminal, Frame,
     buffer::Buffer,
-    layout::Rect,
+    layout::{Constraint, Layout, Rect},
     style::Style,
     symbols::border,
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget},
 };
+use ratatui_textarea::TextArea;
 
 #[derive(Debug, Default)]
-pub struct App {
+pub struct App<'a> {
+    textarea: TextArea<'a>,
     counter: u8,
     exit: bool,
 }
 //这里还没写，但类型上先假装它存在
 // todo!()
 
-impl App {
+impl App<'_> {
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> color_eyre::Result<()> {
+        // let textarea = TextArea::default();
         while !self.exit {
             terminal.draw(|frams| self.draw(frams))?;
             self.handle_events().wrap_err("处理事件错误")?;
@@ -29,14 +32,17 @@ impl App {
     }
 
     fn draw(&self, frame: &mut Frame) {
-        frame.render_widget(self, frame.area());
+        let area = frame.area();
+        frame.render_widget(self, area);
     }
 
     fn handle_events(&mut self) -> color_eyre::Result<()> {
         match event::read()? {
-            Event::Key(key) if key.kind == KeyEventKind::Press => self
-                .handle_key_event(key)
-                .wrap_err_with(|| format!("处理按键事件失败:\n{key:#?}")),
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                self.textarea.input(key);
+                self.handle_key_event(key)
+                    .wrap_err_with(|| format!("处理按键事件失败:\n{key:#?}"))
+            }
             _ => Ok(()),
         }
     }
@@ -46,6 +52,7 @@ impl App {
             KeyCode::Char('q') => self.exit(),
             KeyCode::Left => self.increment_counter()?,
             KeyCode::Right => self.decrement_counter()?,
+            KeyCode::Enter => self.send()?,
             _ => {}
         }
         Ok(())
@@ -68,9 +75,13 @@ impl App {
 
         Ok(())
     }
+
+    fn send(&mut self) -> color_eyre::Result<()> {
+        Ok(())
+    }
 }
 
-impl Widget for &App {
+impl Widget for &App<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = Line::styled("BOB-AGENT", Style::new().bold());
         let instructions = Line::from(vec![
@@ -87,6 +98,12 @@ impl Widget for &App {
             .title_bottom(instructions.centered())
             .border_set(border::LIGHT_DOUBLE_DASHED);
 
+        let inner = block.inner(area);
+
+        block.render(area, buf);
+
+        let chunks = Layout::vertical([Constraint::Min(2), Constraint::Length(2)]).split(inner);
+
         let counter_text = Text::from(vec![
             Line::raw("Value: "),
             Line::styled(self.counter.to_string(), Style::new().yellow()),
@@ -94,7 +111,8 @@ impl Widget for &App {
 
         Paragraph::new(counter_text)
             .centered()
-            .block(block)
-            .render(area, buf);
+            .render(chunks[0], buf);
+
+        self.textarea.render(chunks[1], buf);
     }
 }
